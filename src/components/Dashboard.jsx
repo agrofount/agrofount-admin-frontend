@@ -24,12 +24,12 @@ const generatePeriods = () => {
   const now = new Date();
   for (let i = 5; i >= 0; i--) {
     const date = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    const startDate = new Date(date.getFullYear(), date.getMonth(), 1);
-    const endDate = new Date(date.getFullYear(), date.getMonth() + 1, 0);
+    const startDate = new Date(date.getFullYear(), date.getMonth(), 1, 0, 0, 0, 0);
+    const endDate = new Date(date.getFullYear(), date.getMonth() + 1, 0, 23, 59, 59, 999);
     periods.push({
       id: i + 1,
       name: `${startDate.toLocaleString("default", { month: "short" })} ${startDate.getDate()}, ${startDate.getFullYear()} - ${endDate.toLocaleString("default", { month: "short" })} ${endDate.getDate()}, ${endDate.getFullYear()}`,
-      startDate: startDate.toISOString().split("T")[0],
+      startDate: startDate.toISOString(),
       endDate: endDate.toISOString(),
     });
   }
@@ -73,7 +73,8 @@ const Sparkline = ({ color = "#159947", data = [0] }) => {
 };
 
 const StatCard = ({ title, value, trend, icon, color, colorHex, bg, dark, data }) => {
-  const positive = trend >= 0;
+  const hasTrend = trend !== null && trend !== undefined;
+  const positive = !hasTrend || trend >= 0;
   return (
   <div
     className={`rounded-lg border p-4 shadow-[0_8px_24px_rgba(16,24,40,0.05)] ${
@@ -85,7 +86,7 @@ const StatCard = ({ title, value, trend, icon, color, colorHex, bg, dark, data }
         <p className={`text-xs font-medium ${dark ? "text-white" : "text-[#475467]"}`}>{title}</p>
         <p className="mt-1.5 text-2xl font-bold tracking-normal">{value}</p>
         <p className={`mt-2 text-xs font-medium ${dark ? "text-white" : positive ? "text-[#009444]" : "text-[#d92d20]"}`}>
-          {positive ? "↑" : "↓"} {Math.abs(trend).toFixed(1)}% <span className={dark ? "text-white/85" : "text-[#667085]"}>vs previous week</span>
+          {hasTrend ? `${positive ? "↑" : "↓"} ${Math.abs(trend).toFixed(1)}%` : "–"} <span className={dark ? "text-white/85" : "text-[#667085]"}>{hasTrend ? "last 7 days of orders vs the 7 before" : "no earlier week to compare"}</span>
         </p>
       </div>
       <div className={`grid h-10 w-10 place-items-center rounded-xl ${dark ? "bg-white/20" : bg}`}>
@@ -125,10 +126,15 @@ export const Dashboard = () => {
   const [catalog, setCatalog] = useState([]);
   const [careerStats, setCareerStats] = useState({});
   const [recentApplications, setRecentApplications] = useState([]);
-  const [selectedDate, setSelectedDate] = useState(periods[periods.length - 1]);
+  const [selectedDate, setSelectedDate] = useState(periods[0]);
+  const [ordersError, setOrdersError] = useState("");
+  const [ordersLoading, setOrdersLoading] = useState(true);
 
   useEffect(() => {
+    const controller = new AbortController();
     const fetchOrders = async () => {
+      setOrdersLoading(true);
+      setOrdersError("");
       try {
         const dateParams =
           selectedDate.startDate && selectedDate.endDate
@@ -137,17 +143,35 @@ export const Dashboard = () => {
               }
             : {};
 
-        const response = await apiClient.get("/order/admin/all", {
-          params: { ...dateParams, limit: -1 },
-          paramsSerializer: (params) => qs.stringify(params, { arrayFormat: "repeat" }),
-        });
-
-        setOrders(response.data?.data || []);
-      } catch {
-        setOrders([]);
+        // Page through orders in chunks so All time never depends on one huge,
+        // slow response, and stop only when the server says there are no more.
+        const PAGE_SIZE = 500;
+        const MAX_PAGES = 200;
+        const all = [];
+        let totalPages = 1;
+        for (let pageNo = 1; pageNo <= Math.min(totalPages, MAX_PAGES); pageNo++) {
+          const response = await apiClient.get("/order/admin/all", {
+            params: { ...dateParams, page: pageNo, limit: PAGE_SIZE, sortBy: "createdAt:DESC" },
+            paramsSerializer: (params) => qs.stringify(params, { arrayFormat: "repeat" }),
+            signal: controller.signal,
+            timeout: 60000,
+          });
+          const rows = response.data?.data || [];
+          all.push(...rows);
+          totalPages = response.data?.meta?.totalPages || 1;
+          if (!rows.length) break;
+        }
+        if (controller.signal.aborted) return;
+        setOrders(all);
+      } catch (error) {
+        if (controller.signal.aborted || error?.status === 0) return;
+        setOrdersError(error?.message || "Could not load orders.");
+      } finally {
+        if (!controller.signal.aborted) setOrdersLoading(false);
       }
     };
     fetchOrders();
+    return () => controller.abort();
   }, [selectedDate]);
 
   useEffect(() => {
@@ -195,6 +219,17 @@ export const Dashboard = () => {
         <div>
           <h1 className="text-xl font-semibold">Welcome back, {displayName}! 👋</h1>
           <p className="mt-1 text-xs font-medium text-[#667085]">Here&apos;s what&apos;s happening with your business today.</p>
+          {ordersLoading && <p className="mt-1 text-xs font-medium text-[#667085]">Loading orders...</p>}
+          {!ordersLoading && !ordersError && (
+            <p className="mt-1 text-xs font-medium text-[#667085]">
+              {orders.length} orders in this period, {metrics.totalOrders} paid. Figures below count paid orders only.
+            </p>
+          )}
+          {ordersError && (
+            <p className="mt-1 text-xs font-semibold text-red-600">
+              {ordersError} Figures may be incomplete. Pick the period again to retry.
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <Listbox value={selectedDate} onChange={setSelectedDate}>
@@ -225,7 +260,7 @@ export const Dashboard = () => {
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
         <StatCard title="Total Sales" value={formatCurrency(metrics.totalSales, currency, true)} trend={insights.changes.sales} icon={faSuitcase} color="text-[#009444]" colorHex="#009444" bg="bg-[#e8f8ee]" dark data={insights.sparkline.sales} />
-        <StatCard title="Total Orders" value={metrics.totalOrders} trend={insights.changes.orders} icon={faSuitcase} color="text-[#1587d9]" colorHex="#1587d9" bg="bg-[#eaf5ff]" data={insights.sparkline.orders} />
+        <StatCard title="Paid Orders" value={metrics.totalOrders} trend={insights.changes.orders} icon={faSuitcase} color="text-[#1587d9]" colorHex="#1587d9" bg="bg-[#eaf5ff]" data={insights.sparkline.orders} />
         <StatCard title="Total Customers" value={metrics.totalCustomers} trend={insights.changes.customers} icon={faUsers} color="text-[#7f3fd9]" colorHex="#7f3fd9" bg="bg-[#f1e9ff]" data={insights.sparkline.customers} />
         <StatCard title="Total Income" value={formatCurrency(metrics.income, currency, true)} trend={insights.changes.income} icon={faWallet} color="text-[#f79009]" colorHex="#f79009" bg="bg-[#fff2df]" data={insights.sparkline.income} />
       </div>

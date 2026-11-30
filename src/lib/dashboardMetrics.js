@@ -58,7 +58,7 @@ const itemDetails = (item = {}, catalog = new Map()) => {
 };
 
 const percentageChange = (current, previous) => {
-  if (!previous) return current ? 100 : 0;
+  if (!previous) return null;
   return Number((((current - previous) / previous) * 100).toFixed(1));
 };
 

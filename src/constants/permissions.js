@@ -562,6 +562,16 @@ function getDefaultActionsForResource(resource) {
         ACTIONS.VIEW_REPORTS,
       ];
 
+    case RESOURCES.CARTS:
+      // Sidebar and /carts routes gate on "manage", so it must be assignable.
+      return [
+        ACTIONS.CREATE,
+        ACTIONS.READ,
+        ACTIONS.UPDATE,
+        ACTIONS.DELETE,
+        ACTIONS.MANAGE,
+      ];
+
     case RESOURCES.SETTINGS:
       return [
         ACTIONS.READ,

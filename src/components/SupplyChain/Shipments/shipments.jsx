@@ -187,7 +187,13 @@ const ListShipments = () => {
                 scope="col"
                 className="px-2 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider"
               >
-                Driver Name
+                Driver
+              </th>
+              <th
+                scope="col"
+                className="px-2 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider"
+              >
+                Supplier
               </th>
               <th
                 scope="col"

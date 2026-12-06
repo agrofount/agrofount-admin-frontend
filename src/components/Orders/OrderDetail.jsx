@@ -77,6 +77,9 @@ const statusClass = (status) => {
   if (["pending", "not shipped"].includes(normalized)) {
     return "bg-[#fff2df] text-[#f97316]";
   }
+  if (normalized === "partial") {
+    return "bg-[#fff4d8] text-[#b45309]";
+  }
   if (["cancelled", "canceled", "failed"].includes(normalized)) {
     return "bg-[#ffe4e6] text-[#ef3340]";
   }
@@ -180,13 +183,18 @@ const OrderDetail = () => {
 
   const paymentStatus = orderData?.paymentStatus || "pending";
   const orderStatus = orderData?.status || "pending";
+  // The backend refuses to cancel partially paid orders because refunds only work on completed payments.
+  const isPartiallyPaid = String(paymentStatus).toLowerCase() === "partial";
+  const cancelBlockedReason = isPartiallyPaid
+    ? "Partially paid orders cannot be cancelled."
+    : undefined;
   const fulfillmentStatus =
     orderData?.shipment || orderData?.status === "shipped" ? "Shipped" : "Not Shipped";
   const amountPaid =
     paymentStatus?.toLowerCase?.() === "completed" ||
     paymentStatus?.toLowerCase?.() === "paid"
       ? orderData?.totalPrice
-      : orderData?.amountPaid || orderData?.payment?.amountPaid || 0;
+      : Number(orderData?.payment?.amountPaid ?? orderData?.amountPaid ?? 0) || 0;
 
   const fetchOrderData = useCallback(async () => {
     try {
@@ -355,7 +363,8 @@ const OrderDetail = () => {
                     <button
                       type="button"
                       onClick={() => setShowCancelModal(true)}
-                      disabled={cancelProcessing || orderData?.status === "cancelled"}
+                      disabled={cancelProcessing || orderData?.status === "cancelled" || isPartiallyPaid}
+                      title={cancelBlockedReason}
                       className={`flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-[#ef3340] disabled:cursor-not-allowed disabled:opacity-50 ${
                         focus ? "bg-[#fff5f5]" : ""
                       }`}
@@ -610,6 +619,16 @@ const OrderDetail = () => {
                   }
                 />
                 <DetailRow label="Amount Paid" value={formatMoney(amountPaid)} />
+                {isPartiallyPaid && Number(amountPaid) > 0 && (
+                  <DetailRow
+                    label="Balance Due"
+                    value={formatMoney(
+                      orderData?.payment?.balance != null
+                        ? Number(orderData.payment.balance)
+                        : Math.max(Number(orderData?.totalPrice || 0) - Number(amountPaid || 0), 0)
+                    )}
+                  />
+                )}
               </Card>
             </div>
           </section>
@@ -635,7 +654,8 @@ const OrderDetail = () => {
                   type="button"
                   className="inline-flex h-11 items-center justify-center gap-2 rounded-md border border-[#ff9da3] bg-white text-xs font-medium text-[#ef3340] disabled:cursor-not-allowed disabled:opacity-60"
                   onClick={() => setShowCancelModal(true)}
-                  disabled={cancelProcessing || orderData?.status === "cancelled"}
+                  disabled={cancelProcessing || orderData?.status === "cancelled" || isPartiallyPaid}
+                  title={cancelBlockedReason}
                 >
                   <FontAwesomeIcon icon={faBan} />
                   Cancel Order

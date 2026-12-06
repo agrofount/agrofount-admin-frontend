@@ -15,7 +15,15 @@ const ShipmentItemTable = ({ shipment }) => {
       </td>
 
       <td className="px-2 py-5 whitespace-nowrap text-sm text-gray-500">
-        <p className="py-1">{shipment.driver?.name || "N/A"}</p>
+        {/* Phone-only drivers have no name yet, so fall back to the phone number. */}
+        <p className="py-1">{shipment.driver?.name || shipment.driver?.phone || "N/A"}</p>
+        {shipment.driver?.name && shipment.driver?.phone && (
+          <p className="text-xs text-gray-400">{shipment.driver.phone}</p>
+        )}
+      </td>
+
+      <td className="px-2 py-5 whitespace-nowrap text-sm text-gray-500">
+        <p className="py-1">{shipment.supplier?.name || "N/A"}</p>
       </td>
 
       <td className="px-2 py-5 whitespace-nowrap text-sm text-gray-500">

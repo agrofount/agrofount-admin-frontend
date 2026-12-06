@@ -28,7 +28,7 @@ import { TableRowsSkeleton } from "../common/LoadingStates";
 import ModalComponent from "../modals/ModalComponent";
 
 const pageSizeOptions = [10, 20, 50, 100, 250, 500];
-const statusOptions = ["All Status", "Completed", "Pending", "Cancelled", "Failed", "Refunded"];
+const statusOptions = ["All Status", "Completed", "Partial", "Pending", "Cancelled", "Failed", "Refunded"];
 const dateRangeOptions = ["Select date range", "Last 7 days", "Last 30 days", "This month"];
 
 const formatMoney = (value, currency = "NGN") =>
@@ -70,10 +70,14 @@ const statusClass = (status) => {
   const normalized = String(status || "").toLowerCase();
   if (normalized === "completed") return "bg-[#dcf8e4] text-[#008f45]";
   if (normalized === "pending") return "bg-[#fff1df] text-[#f97316]";
+  if (normalized === "partial") return "bg-[#fff4d8] text-[#b45309]";
   if (["cancelled", "canceled", "failed"].includes(normalized)) return "bg-[#ffe4e6] text-[#ef3340]";
   if (normalized === "refunded") return "bg-[#fff4d8] text-[#b45309]";
   return "bg-[#e7f0ff] text-[#1f7ae0]";
 };
+
+// Work in kobo so decimal amounts compare exactly.
+const toKobo = (value) => Math.round(Number(value) * 100);
 
 const titleCase = (value = "") =>
   value
@@ -122,6 +126,7 @@ const ListPayments = () => {
   const [sortOrder, setSortOrder] = useState("DESC");
   const [selectedPayment, setSelectedPayment] = useState(null);
   const [processingAction, setProcessingAction] = useState("");
+  const [amountInput, setAmountInput] = useState("");
 
   const { currency } = useContext(ShopContext);
   const searchTimeout = useRef();
@@ -234,15 +239,43 @@ const ListPayments = () => {
     }
   };
 
+  const openPayment = (payment) => {
+    setSelectedPayment(payment);
+    // Prefill with the full amount due so a plain confirm still completes the payment.
+    setAmountInput(String(payment.amount ?? ""));
+  };
+
+  const amountDue = Number(selectedPayment?.amount || 0);
+  const selectedIsPartial = selectedPayment ? paymentStatus(selectedPayment) === "partial" : false;
+  const alreadyPaid = selectedIsPartial ? Number(selectedPayment?.amountPaid || 0) : 0;
+  const enteredAmount = amountInput.trim() === "" ? NaN : Number(amountInput);
+  const isFullAmount = Number.isFinite(enteredAmount) && toKobo(enteredAmount) === toKobo(amountDue);
+  const amountError = (() => {
+    if (!selectedPayment) return "";
+    if (!Number.isFinite(enteredAmount) || enteredAmount <= 0) return "Enter the total amount received.";
+    if (!/^\d+(\.\d{1,2})?$/.test(amountInput.trim())) return "Use at most 2 decimal places.";
+    if (toKobo(enteredAmount) > toKobo(amountDue)) return "This is more than the amount due.";
+    if (selectedIsPartial && toKobo(enteredAmount) <= toKobo(alreadyPaid)) {
+      return "Enter a total higher than the amount already recorded.";
+    }
+    return "";
+  })();
+
   const handleConfirmPayment = async (status) => {
     if (!selectedPayment) return;
+    if (status === "completed" && amountError) return;
 
     try {
       setProcessingAction(status);
       let url = `/payment/${selectedPayment.id}/confirm-transfer-received`;
       if (status) url += `?status=${status}`;
 
-      const response = await apiClient.patch(url);
+      // Send amountPaid (the running total) only for a partial amount. No body means the full balance.
+      const body =
+        status === "completed" && !isFullAmount
+          ? { amountPaid: Number(enteredAmount.toFixed(2)) }
+          : undefined;
+      const response = await apiClient.patch(url, body);
       if (response.status === 200 && response.data) {
         toast.success(response.data.message || "Payment updated successfully.");
         setSelectedPayment(null);
@@ -456,7 +489,7 @@ const ListPayments = () => {
                         <td className="px-4 py-3">
                           <button
                             type="button"
-                            onClick={() => setSelectedPayment(payment)}
+                            onClick={() => openPayment(payment)}
                             className="grid h-8 w-8 place-items-center rounded-md border border-[#e5e7eb] text-[#667085] hover:bg-[#f8fafc]"
                           >
                             <FontAwesomeIcon icon={faEllipsisVertical} />
@@ -565,7 +598,39 @@ const ListPayments = () => {
             <p className="text-[11px] font-bold text-[#101828]">
               {selectedPayment ? formatMoney(selectedPayment.amount, currency) : "--"}
             </p>
+            {selectedIsPartial && (
+              <p className="mt-0.5 text-[11px] text-gray-500">
+                Paid {formatMoney(alreadyPaid, currency)} · Balance {formatMoney(amountDue - alreadyPaid, currency)}
+              </p>
+            )}
           </div>
+        </div>
+
+        {/* Amount received */}
+        <div className="mb-4">
+          <label htmlFor="amount-received" className="mb-1 block text-xs font-semibold text-[#344054]">
+            Total amount received so far
+          </label>
+          <input
+            id="amount-received"
+            type="number"
+            inputMode="decimal"
+            step="0.01"
+            min="0"
+            value={amountInput}
+            onChange={(event) => setAmountInput(event.target.value)}
+            disabled={Boolean(processingAction)}
+            className="w-full rounded-lg border border-[#d0d5dd] px-3 py-2 text-sm text-[#101828] outline-none focus:border-[#008f45]"
+          />
+          {amountError ? (
+            <p role="alert" className="mt-1 text-xs text-red-600">{amountError}</p>
+          ) : (
+            !isFullAmount && (
+              <p className="mt-1 text-xs text-[#667085]">
+                Balance after this: {formatMoney(amountDue - enteredAmount, currency)}. The order will be marked partially paid and can be shipped.
+              </p>
+            )
+          )}
         </div>
 
         {/* Warning */}
@@ -578,22 +643,31 @@ const ListPayments = () => {
 
         {/* Buttons */}
         <div className="flex gap-3">
-          <button
-            type="button"
-            onClick={() => handleConfirmPayment("cancelled")}
-            disabled={Boolean(processingAction)}
-            className="h-10 flex-1 rounded-lg border border-red-300 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-60"
-          >
-            {processingAction === "cancelled" ? "Cancelling..." : "Cancel Payment"}
-          </button>
+          {/* A partial payment can only move forward to paid, never be cancelled or failed. */}
+          {!selectedIsPartial && (
+            <button
+              type="button"
+              onClick={() => handleConfirmPayment("cancelled")}
+              disabled={Boolean(processingAction)}
+              className="h-10 flex-1 rounded-lg border border-red-300 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-60"
+            >
+              {processingAction === "cancelled" ? "Cancelling..." : "Cancel Payment"}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => handleConfirmPayment("completed")}
-            disabled={Boolean(processingAction)}
+            disabled={Boolean(processingAction) || Boolean(amountError)}
             className="flex h-10 flex-1 items-center justify-center gap-2 rounded-lg bg-[#006638] text-sm font-semibold text-white hover:bg-[#005530] disabled:opacity-60"
           >
             <FontAwesomeIcon icon={faLock} className="text-xs" />
-            {processingAction === "completed" ? "Updating..." : "Confirm Update"}
+            {processingAction === "completed"
+              ? "Updating..."
+              : isFullAmount
+                ? selectedIsPartial
+                  ? "Confirm full payment"
+                  : "Confirm Update"
+                : "Record partial payment"}
           </button>
         </div>
       </ModalComponent>

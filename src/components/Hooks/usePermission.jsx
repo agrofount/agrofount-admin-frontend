@@ -55,6 +55,7 @@ export const PERMISSIONS = {
   MANAGE_SEO: { resource: "SEO", action: "manage" },
 
   // Cart permissions
+  VIEW_CARTS: { resource: "carts", action: "read" },
   MANAGE_CARTS: { resource: "carts", action: "manage" },
 
   // Notification permissions

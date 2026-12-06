@@ -218,6 +218,9 @@ const ListCarts = () => {
   const { currency } = useContext(ShopContext);
   const { hasPermission, isAdmin } = usePermission();
   const canReadUsers = isAdmin || hasPermission(RESOURCES.USERS, ACTIONS.READ);
+  const canCreateCart = isAdmin || hasPermission(RESOURCES.CARTS, ACTIONS.CREATE);
+  const canUpdateCart = isAdmin || hasPermission(RESOURCES.CARTS, ACTIONS.UPDATE);
+  const canDeleteCart = isAdmin || hasPermission(RESOURCES.CARTS, ACTIONS.DELETE);
   const [carts, setCarts] = useState([]);
   const [nextCursor, setNextCursor] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -406,10 +409,10 @@ const ListCarts = () => {
 
               <div className="mb-3 mt-6 flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-[#101828]">Cart Items ({itemCount})</h2>
-                <button type="button" onClick={() => setAddOpen(true)} className="inline-flex items-center gap-2 rounded-lg bg-[#008f45] px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-[#007a3b]"><FontAwesomeIcon icon={faPlus} />Add item</button>
+                {canCreateCart && <button type="button" onClick={() => setAddOpen(true)} className="inline-flex items-center gap-2 rounded-lg bg-[#008f45] px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-[#007a3b]"><FontAwesomeIcon icon={faPlus} />Add item</button>}
               </div>
               {items.length === 0 ? (
-                <div className="rounded-xl bg-[#f9fafb] px-5 py-12 text-center"><FontAwesomeIcon icon={faShoppingCart} className="text-2xl text-[#98a2b3]" /><p className="mt-3 text-sm font-medium text-[#475467]">{detail.active ? "This cart is empty" : "This cart is empty or has expired"}</p><p className="mt-1 text-xs text-[#98a2b3]">Use Add item to put a product in this customer’s cart.</p></div>
+                <div className="rounded-xl bg-[#f9fafb] px-5 py-12 text-center"><FontAwesomeIcon icon={faShoppingCart} className="text-2xl text-[#98a2b3]" /><p className="mt-3 text-sm font-medium text-[#475467]">{detail.active ? "This cart is empty" : "This cart is empty or has expired"}</p>{canCreateCart && <p className="mt-1 text-xs text-[#98a2b3]">Use Add item to put a product in this customer’s cart.</p>}</div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[660px] text-left">
@@ -431,13 +434,13 @@ const ListCarts = () => {
                           <td className="px-4 py-3"><p className="text-[13px] font-semibold text-[#101828]">{formatMoney(unitPrice)}</p>{item.priceDetails?.isVolumeDiscount && <p className="mt-0.5 text-xs text-[#008f45]">Volume price</p>}<p className="mt-0.5 text-xs text-[#667085]">per {item.unit}</p></td>
                           <td className="px-4 py-3">
                             <div className="inline-flex items-center rounded-lg border border-[#eaecf0] bg-[#f9fafb]">
-                              <button type="button" aria-label="Decrease quantity" disabled={busy || getQuantity(item) <= 1} onClick={() => updateLine(item, getQuantity(item) - 1)} className="px-3 py-1.5 text-xs text-[#344054] hover:text-[#008f45] disabled:cursor-not-allowed disabled:text-[#d0d5dd]"><FontAwesomeIcon icon={faMinus} /></button>
+                              {canUpdateCart && <button type="button" aria-label="Decrease quantity" disabled={busy || getQuantity(item) <= 1} onClick={() => updateLine(item, getQuantity(item) - 1)} className="px-3 py-1.5 text-xs text-[#344054] hover:text-[#008f45] disabled:cursor-not-allowed disabled:text-[#d0d5dd]"><FontAwesomeIcon icon={faMinus} /></button>}
                               <span className="min-w-[40px] text-center text-[13px] font-semibold text-[#101828]" aria-live="polite">{getQuantity(item).toLocaleString("en-NG")}</span>
-                              <button type="button" aria-label="Increase quantity" disabled={busy} onClick={() => updateLine(item, getQuantity(item) + 1)} className="px-3 py-1.5 text-xs text-[#344054] hover:text-[#008f45] disabled:cursor-not-allowed disabled:text-[#d0d5dd]"><FontAwesomeIcon icon={faPlus} /></button>
+                              {canUpdateCart && <button type="button" aria-label="Increase quantity" disabled={busy} onClick={() => updateLine(item, getQuantity(item) + 1)} className="px-3 py-1.5 text-xs text-[#344054] hover:text-[#008f45] disabled:cursor-not-allowed disabled:text-[#d0d5dd]"><FontAwesomeIcon icon={faPlus} /></button>}
                             </div>
                           </td>
                           <td className="px-4 py-3 text-[13px] font-semibold text-[#101828]">{formatMoney(getLineTotal(item))}</td>
-                          <td className="px-2 py-3 text-right"><button type="button" aria-label={`Remove ${getProductName(item)}`} disabled={busy} onClick={() => updateLine(item, 0)} className="px-2 text-[#667085] hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-40"><FontAwesomeIcon icon={faTrashCan} /></button></td>
+                          <td className="px-2 py-3 text-right">{canUpdateCart && <button type="button" aria-label={`Remove ${getProductName(item)}`} disabled={busy} onClick={() => updateLine(item, 0)} className="px-2 text-[#667085] hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-40"><FontAwesomeIcon icon={faTrashCan} /></button>}</td>
                         </tr>;
                       })}
                     </tbody>
@@ -465,7 +468,7 @@ const ListCarts = () => {
               <section className={cardClass}>
                 <h2 className="text-sm font-semibold text-[#101828]">Actions</h2>
                 <div className="mt-4 space-y-3">
-                  <button type="button" disabled={itemCount === 0} onClick={() => setCancelOpen(true)} className="flex w-full items-center gap-3 rounded-lg border border-[#d0d5dd] px-4 py-2.5 text-[13px] font-semibold text-[#344054] hover:bg-[#f9fafb] disabled:cursor-not-allowed disabled:opacity-50"><FontAwesomeIcon icon={faXmark} className="text-red-600" />Cancel Cart</button>
+                  {canDeleteCart && <button type="button" disabled={itemCount === 0} onClick={() => setCancelOpen(true)} className="flex w-full items-center gap-3 rounded-lg border border-[#d0d5dd] px-4 py-2.5 text-[13px] font-semibold text-[#344054] hover:bg-[#f9fafb] disabled:cursor-not-allowed disabled:opacity-50"><FontAwesomeIcon icon={faXmark} className="text-red-600" />Cancel Cart</button>}
                   {canReadUsers && <button type="button" onClick={openProfile} className="flex w-full items-center gap-3 rounded-lg border border-[#d0d5dd] px-4 py-2.5 text-[13px] font-semibold text-[#344054] hover:bg-[#f9fafb]"><FontAwesomeIcon icon={faUser} className="text-[#344054]" />View Customer Profile</button>}
                 </div>
               </section>

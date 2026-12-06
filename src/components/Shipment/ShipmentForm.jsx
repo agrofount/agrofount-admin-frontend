@@ -9,18 +9,27 @@ import { toast } from "react-toastify";
 import { useEffect, useState } from "react";
 import { apiClient } from "../../lib/apiClient";
 
+// Accepts 0803..., 803..., 234803... and +234803... style Nigerian mobile numbers.
+const NIGERIAN_PHONE = /^(?:\+?234|0)?[789]\d{9}$/;
+
 const ShipmentForm = ({ orderData, buttonClassName }) => {
   const [shipmentModalOpen, setShipmentModalOpen] = useState(false);
   const [shipmentProcessing, setShipmentProcessing] = useState(false);
   const [drivers, setDrivers] = useState([]);
+  const [suppliers, setSuppliers] = useState([]);
+  const [driverMode, setDriverMode] = useState("existing"); // "existing" | "phone"
   const {
     register,
     handleSubmit,
     formState: { errors, isSubmitting },
     reset,
+    setValue,
   } = useForm({
     defaultValues: {
       driverId: "",
+      driverPhone: "",
+      driverName: "",
+      supplierId: "",
       carrierNumber: "",
       estimatedDeliveryDate:
         orderData &&
@@ -50,15 +59,37 @@ const ShipmentForm = ({ orderData, buttonClassName }) => {
         toast.error("Failed to fetch drivers");
       }
     };
+    const fetchSuppliers = async () => {
+      try {
+        const res = await apiClient.get("/suppliers", { params: { limit: 100, page: 1 } });
+        // The backend rejects suspended suppliers, so do not offer them.
+        setSuppliers((res.data?.data || []).filter((supplier) => supplier.status !== "suspended"));
+      } catch (err) {
+        console.error(err);
+        toast.error("Failed to fetch suppliers");
+      }
+    };
     fetchDrivers();
+    fetchSuppliers();
   }, []);
+
+  const switchDriverMode = (mode) => {
+    setDriverMode(mode);
+    // The backend rejects a request with both driverId and driverPhone.
+    setValue("driverId", "");
+    setValue("driverPhone", "");
+    setValue("driverName", "");
+  };
 
   const onSubmit = async (data) => {
     try {
       setShipmentProcessing(true);
       const payload = {
         orderId: orderData.id,
-        driverId: data.driverId || undefined,
+        supplierId: data.supplierId || undefined,
+        driverId: driverMode === "existing" ? data.driverId || undefined : undefined,
+        driverPhone: driverMode === "phone" ? data.driverPhone.trim() || undefined : undefined,
+        driverName: driverMode === "phone" ? data.driverName.trim() || undefined : undefined,
         carrierNumber: data.carrierNumber || undefined,
         estimatedDeliveryDate: data.estimatedDeliveryDate || undefined,
         route: data.route || undefined,
@@ -68,6 +99,7 @@ const ShipmentForm = ({ orderData, buttonClassName }) => {
       await apiClient.post("/supply-chain/shipments", payload);
       toast.success("Order shipped");
       setShipmentModalOpen(false);
+      setDriverMode("existing");
       reset();
     } catch (error) {
       toast.error(error.message);
@@ -104,26 +136,72 @@ const ShipmentForm = ({ orderData, buttonClassName }) => {
               className="flex flex-col gap-4"
             >
               <div>
-                <label className="block text-sm font-medium mb-1">Driver</label>
+                <label className="block text-sm font-medium mb-1">Supplier</label>
                 <select
-                  {...register("driverId")}
+                  {...register("supplierId")}
                   className="border rounded px-3 py-2 w-full"
-                  defaultValue=""
                 >
-                  <option value="" disabled>
-                    Select Driver
-                  </option>
-                  {drivers.map((driver) => (
-                    <option key={driver.id} value={driver.id}>
-                      {driver.name}{" "}
-                      {driver.vehicleType ? `(${driver.vehicleType})` : ""}
+                  <option value="">No supplier</option>
+                  {suppliers.map((supplier) => (
+                    <option key={supplier.id} value={supplier.id}>
+                      {supplier.name}
                     </option>
                   ))}
                 </select>
-                {errors.driverId && (
-                  <span className="text-xs text-red-600">
-                    {errors.driverId.message}
-                  </span>
+              </div>
+              <div>
+                <div className="mb-1 flex items-center justify-between">
+                  <label className="block text-sm font-medium">Driver</label>
+                  <button
+                    type="button"
+                    onClick={() => switchDriverMode(driverMode === "existing" ? "phone" : "existing")}
+                    className="text-xs font-medium text-[#008f45] hover:underline"
+                  >
+                    {driverMode === "existing" ? "Use a phone number instead" : "Pick an existing driver"}
+                  </button>
+                </div>
+                {driverMode === "existing" ? (
+                  <select
+                    {...register("driverId")}
+                    className="border rounded px-3 py-2 w-full"
+                    defaultValue=""
+                  >
+                    <option value="">No driver yet</option>
+                    {drivers.map((driver) => (
+                      <option key={driver.id} value={driver.id}>
+                        {driver.name || driver.phone || "Unnamed driver"}
+                        {driver.name && driver.phone ? ` - ${driver.phone}` : ""}
+                        {driver.vehicleType ? ` (${driver.vehicleType})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <div className="flex flex-col gap-2">
+                    <input
+                      type="tel"
+                      {...register("driverPhone", {
+                        required: "Driver phone number is required",
+                        validate: (value) =>
+                          NIGERIAN_PHONE.test(value.replace(/[\s-]/g, "")) ||
+                          "Enter a valid Nigerian phone number",
+                        setValueAs: (value) => value.replace(/[\s-]/g, ""),
+                      })}
+                      className="border rounded px-3 py-2 w-full"
+                      placeholder="Driver phone, e.g. 08031234567"
+                    />
+                    {errors.driverPhone && (
+                      <span className="text-xs text-red-600">{errors.driverPhone.message}</span>
+                    )}
+                    <input
+                      type="text"
+                      {...register("driverName")}
+                      className="border rounded px-3 py-2 w-full"
+                      placeholder="Driver name (optional)"
+                    />
+                    <p className="text-xs text-gray-500">
+                      An existing driver with this number is reused. Otherwise a new driver is created.
+                    </p>
+                  </div>
                 )}
               </div>
               <div>

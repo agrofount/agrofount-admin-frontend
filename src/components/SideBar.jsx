@@ -90,7 +90,7 @@ const SideBar = () => {
       sellerInterests:
         isAdmin || hasPermission(RESOURCES.PRODUCT_LOCATIONS, ACTIONS.READ),
       orders: isAdmin || hasPermission(RESOURCES.ORDERS, ACTIONS.READ),
-      carts: isAdmin || hasPermission(RESOURCES.CARTS, ACTIONS.MANAGE),
+      carts: isAdmin || hasPermission(RESOURCES.CARTS, ACTIONS.READ),
       users: isAdmin || hasPermission(RESOURCES.USERS, ACTIONS.READ),
       payments: isAdmin || hasPermission(RESOURCES.PAYMENTS, ACTIONS.READ),
       reports: isAdmin || hasPermission(RESOURCES.REPORTS, ACTIONS.READ),

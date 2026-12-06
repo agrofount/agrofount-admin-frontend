@@ -194,7 +194,7 @@ const OrderDetail = () => {
     paymentStatus?.toLowerCase?.() === "completed" ||
     paymentStatus?.toLowerCase?.() === "paid"
       ? orderData?.totalPrice
-      : orderData?.amountPaid || orderData?.payment?.amountPaid || 0;
+      : Number(orderData?.payment?.amountPaid ?? orderData?.amountPaid ?? 0) || 0;
 
   const fetchOrderData = useCallback(async () => {
     try {
@@ -622,7 +622,11 @@ const OrderDetail = () => {
                 {isPartiallyPaid && Number(amountPaid) > 0 && (
                   <DetailRow
                     label="Balance Due"
-                    value={formatMoney(Math.max(Number(orderData?.totalPrice || 0) - Number(amountPaid || 0), 0))}
+                    value={formatMoney(
+                      orderData?.payment?.balance != null
+                        ? Number(orderData.payment.balance)
+                        : Math.max(Number(orderData?.totalPrice || 0) - Number(amountPaid || 0), 0)
+                    )}
                   />
                 )}
               </Card>

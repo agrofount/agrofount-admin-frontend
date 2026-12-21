@@ -17,6 +17,7 @@ import { Link } from "react-router-dom";
 import { toast } from "react-toastify";
 import { apiClient } from "../../lib/apiClient";
 import { PageSkeletonLoader } from "../common/LoadingStates";
+import TractionHeatMap from "./TractionHeatMap";
 
 const currency = new Intl.NumberFormat("en-NG", {
   style: "currency",
@@ -120,6 +121,7 @@ const aggregateTrend = (trend, interval) => {
 
 const SalesReports = () => {
   const [days, setDays] = useState(30);
+  const [year, setYear] = useState("all");
   const [interval, setInterval] = useState("daily");
   const [dashboard, setDashboard] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -128,14 +130,20 @@ const SalesReports = () => {
   const loadDashboard = useCallback(async () => {
     try {
       setLoading(true);
-      const { data } = await apiClient.get("/reports/sales-dashboard", { params: { days } });
+      const { data } = await apiClient.get("/reports/sales-dashboard", { params: year === "all" ? { days } : { year } });
       setDashboard(data);
     } catch (error) {
       toast.error(error.message || "Unable to load sales reports");
     } finally {
       setLoading(false);
     }
-  }, [days]);
+  }, [days, year]);
+
+  const changeYear = (value) => {
+    setYear(value);
+    setInterval(value === "all" ? "daily" : "monthly");
+  };
+  const periodLabel = year === "all" ? `Last ${days} Days` : year;
 
   useEffect(() => {
     loadDashboard();
@@ -149,7 +157,7 @@ const SalesReports = () => {
       const { start, end } = dashboard.period;
       const { data: report } = await apiClient.post("/reports/generate", {
         type: "sales",
-        name: `Sales Report - Last ${days} Days`,
+        name: `Sales Report - ${periodLabel}`,
         format: "xlsx",
         startDate: start,
         endDate: end,
@@ -159,7 +167,7 @@ const SalesReports = () => {
       const url = URL.createObjectURL(response.data);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = `sales-report-${days}-days.xlsx`;
+      anchor.download = `sales-report-${year === "all" ? `${days}-days` : year}.xlsx`;
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
@@ -211,10 +219,17 @@ const SalesReports = () => {
         <div className="flex flex-col gap-2 sm:flex-row">
           <label className="relative">
             <FontAwesomeIcon icon={faCalendarDays} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#344054]" />
-            <select value={days} onChange={(event) => setDays(Number(event.target.value))} className="h-10 appearance-none rounded-lg border border-[#d0d5dd] bg-white pl-9 pr-9 text-xs font-semibold outline-none focus:border-[#008f45]">
+            <select value={days} disabled={year !== "all"} onChange={(event) => setDays(Number(event.target.value))} className="h-10 disabled:opacity-50 appearance-none rounded-lg border border-[#d0d5dd] bg-white pl-9 pr-9 text-xs font-semibold outline-none focus:border-[#008f45]">
               <option value={7}>Last 7 Days</option>
               <option value={30}>Last 30 Days</option>
               <option value={90}>Last 90 Days</option>
+            </select>
+            <FontAwesomeIcon icon={faChevronDown} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[10px]" />
+          </label>
+          <label className="relative">
+            <select aria-label="Year" value={year} onChange={(event) => changeYear(event.target.value)} className="h-10 appearance-none rounded-lg border border-[#d0d5dd] bg-white px-4 pr-9 text-xs font-semibold outline-none focus:border-[#008f45]">
+              <option value="all">All Years (use range)</option>
+              {(dashboard?.filterOptions?.years ?? [new Date().getFullYear()]).map((item) => <option key={item} value={item}>{item}</option>)}
             </select>
             <FontAwesomeIcon icon={faChevronDown} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[10px]" />
           </label>
@@ -304,6 +319,13 @@ const SalesReports = () => {
           </div>
         </Panel>
       </div>
+
+      <Panel className="pb-4">
+        <PanelTitle title="Sales Heat Map" subtitle="Where completed orders are coming from. Brighter areas mean more traction." />
+        <div className="mt-3 px-4">
+          <TractionHeatMap regions={dashboard?.heatmap?.regions ?? []} points={dashboard?.heatmap?.points ?? []} unit="orders" />
+        </div>
+      </Panel>
 
       <div className="grid gap-3 xl:grid-cols-[minmax(320px,0.9fr)_minmax(0,1.7fr)]">
         <Panel className="pb-4">

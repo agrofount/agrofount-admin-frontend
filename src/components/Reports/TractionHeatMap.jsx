@@ -4,6 +4,8 @@ import "leaflet/dist/leaflet.css";
 import { getStateCoordinates } from "./nigeriaStates";
 
 const NIGERIA_CENTER = [9.08, 8.68];
+// Nigeria with a small margin. The map cannot be panned or zoomed out beyond this.
+const NIGERIA_BOUNDS = L.latLngBounds([3.9, 2.4], [14.2, 15.0]);
 const HEAT_GRADIENT = { 0.15: "#2b83ff", 0.35: "#2fd6c1", 0.55: "#9be34f", 0.75: "#ffd23f", 1: "#ff3b30" };
 
 /**
@@ -28,7 +30,11 @@ const TractionHeatMap = ({ regions = [], points = [], unit = "orders", height = 
       }
       data.push([coords[0], coords[1], Math.max(0.2, (Number(region.count) || 0) / max)]);
     });
-    points.forEach((point) => data.push([point.lat, point.lng, 0.35]));
+    points.forEach((point) => {
+      // Ignore exact coordinates that fall outside Nigeria.
+      if (NIGERIA_BOUNDS.contains([point.lat, point.lng])) data.push([point.lat, point.lng, 0.35]);
+      else missing += 1;
+    });
     const sum = regions.reduce((acc, region) => acc + (Number(region.count) || 0), 0) + points.length;
     const leader = [...regions].sort((a, b) => b.count - a.count)[0];
     return { heatData: data, unmapped: missing, total: sum, top: leader };
@@ -36,7 +42,7 @@ const TractionHeatMap = ({ regions = [], points = [], unit = "orders", height = 
 
   useEffect(() => {
     let cancelled = false;
-    const map = L.map(containerRef.current, { center: NIGERIA_CENTER, zoom: 6, minZoom: 5, scrollWheelZoom: false, attributionControl: true });
+    const map = L.map(containerRef.current, { center: NIGERIA_CENTER, zoom: 6, minZoom: 6, maxBounds: NIGERIA_BOUNDS, maxBoundsViscosity: 1, scrollWheelZoom: false, attributionControl: true });
     // Standard OpenStreetMap tiles, darkened with a CSS filter (see className) so the heat glows.
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
@@ -88,7 +94,7 @@ const TractionHeatMap = ({ regions = [], points = [], unit = "orders", height = 
         <div className="pointer-events-none absolute inset-0 z-[500] grid place-items-center bg-black/40 text-xs font-medium text-white">No location activity for this period.</div>
       )}
       {unmapped > 0 && (
-        <p className="absolute right-3 top-3 z-[500] rounded-md bg-black/65 px-2 py-1 text-[10px] text-white/80">{unmapped.toLocaleString()} {unit} without a known state</p>
+        <p className="absolute right-3 top-3 z-[500] rounded-md bg-black/65 px-2 py-1 text-[10px] text-white/80">{unmapped.toLocaleString()} {unit} outside Nigeria or without a known state</p>
       )}
     </div>
   );

@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useCallback, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "react-toastify";
 import { useNavigate } from "react-router-dom";
 import { jwtDecode } from "jwt-decode";
@@ -56,6 +56,8 @@ const ShopContextProvider = (props) => {
   const [reviewAdded, setReviewAdded] = useState(false);
   const [sidebarVisible, setSidebarVisible] = useState(false);
   const [socket, setSocket] = useState(null);
+  // Admin whose profile is loaded, so token renewals can refetch it silently.
+  const loadedProfileId = useRef(null);
 
   const toggleSidebar = useCallback(() => {
     setSidebarVisible((visible) => !visible);
@@ -111,11 +113,12 @@ const ShopContextProvider = (props) => {
 
   // Fetch user profile when token changes
   const fetchUserProfile = useCallback(
-    async (fallbackUser = null) => {
+    async (fallbackUser = null, profileId = null) => {
       try {
         const response = await apiClient.get("/admin/profile");
 
         if (response.data) {
+          loadedProfileId.current = profileId;
           setUser((currentUser) => ({
             ...(fallbackUser || currentUser || {}),
             ...response.data,
@@ -175,18 +178,25 @@ const ShopContextProvider = (props) => {
         const currentTime = Date.now() / 1000;
         if (decodedToken.exp < currentTime && !getRefreshToken()) {
           handleTokenExpiry();
+        } else if (
+          decodedToken.id &&
+          decodedToken.id === loadedProfileId.current
+        ) {
+          // Same admin with a renewed token: keep the page mounted.
+          fetchUserProfile(null, decodedToken.id);
         } else {
           setAuthLoading(true);
           setUser((currentUser) => ({
             ...(currentUser || {}),
             ...decodedToken,
           }));
-          fetchUserProfile(decodedToken);
+          fetchUserProfile(decodedToken, decodedToken.id);
         }
       } catch {
         handleTokenExpiry();
       }
     } else {
+      loadedProfileId.current = null;
       setAuthLoading(false);
       setAuthInitialized(true);
       setUser(null);

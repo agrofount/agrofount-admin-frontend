@@ -78,39 +78,72 @@ const shouldRefreshToken = (token) => {
   }
 };
 
-const refreshSession = async () => {
+const announceToken = (token) => {
+  window.dispatchEvent(
+    new CustomEvent("agrofount:token-refreshed", { detail: { token } })
+  );
+};
+
+const endSession = () => {
+  clearAuthStorage();
+  window.dispatchEvent(new CustomEvent("agrofount:unauthorized"));
+};
+
+// Only a rejection from the server ends the session. Timeouts, lost
+// connections, rate limits and server errors keep the user signed in.
+const isSessionRejected = (error) => [401, 403].includes(error?.status);
+
+// Refresh tokens are single use, so only one tab may refresh at a time.
+const withRefreshLock = (task) =>
+  globalThis.navigator?.locks
+    ? globalThis.navigator.locks.request("agrofount:auth-refresh", task)
+    : task();
+
+const rotateTokens = async (staleRefreshToken) => {
   const refreshToken = getRefreshToken();
 
   if (!refreshToken) {
     throw new ApiError("Session expired. Please log in again.", 401, null);
   }
 
+  // Another tab refreshed while this one waited for the lock: use its tokens.
+  if (refreshToken !== staleRefreshToken) {
+    const sharedToken = getAuthToken();
+    announceToken(sharedToken);
+    return sharedToken;
+  }
+
+  let response;
+  try {
+    response = await axios.post(
+      `${API_BASE_URL}/auth/refresh`,
+      { refreshToken },
+      { timeout: REQUEST_TIMEOUT_MS }
+    );
+  } catch (error) {
+    throw parseApiError(error);
+  }
+
+  const nextToken = response.data?.token;
+  const nextRefreshToken = response.data?.refreshToken;
+
+  if (!nextToken || !nextRefreshToken) {
+    throw new ApiError("Session refresh failed.", 401, response.data);
+  }
+
+  setAuthTokens({ token: nextToken, refreshToken: nextRefreshToken });
+  announceToken(nextToken);
+  return nextToken;
+};
+
+const refreshSession = async () => {
   if (!refreshPromise) {
-    refreshPromise = axios
-      .post(
-        `${API_BASE_URL}/auth/refresh`,
-        { refreshToken },
-        { timeout: REQUEST_TIMEOUT_MS }
-      )
-      .then((response) => {
-        const nextToken = response.data?.token;
-        const nextRefreshToken = response.data?.refreshToken;
-
-        if (!nextToken || !nextRefreshToken) {
-          throw new ApiError("Session refresh failed.", 401, response.data);
-        }
-
-        setAuthTokens({ token: nextToken, refreshToken: nextRefreshToken });
-        window.dispatchEvent(
-          new CustomEvent("agrofount:token-refreshed", {
-            detail: { token: nextToken },
-          })
-        );
-        return nextToken;
-      })
-      .finally(() => {
-        refreshPromise = null;
-      });
+    const staleRefreshToken = getRefreshToken();
+    refreshPromise = withRefreshLock(() =>
+      rotateTokens(staleRefreshToken)
+    ).finally(() => {
+      refreshPromise = null;
+    });
   }
 
   return refreshPromise;
@@ -122,10 +155,9 @@ apiClient.interceptors.request.use(async (config) => {
   if (!isAuthEndpoint(config.url) && shouldRefreshToken(token)) {
     try {
       token = await refreshSession();
-    } catch {
-      clearAuthStorage();
-      window.dispatchEvent(new CustomEvent("agrofount:unauthorized"));
-      throw new ApiError("Session expired. Please log in again.", 401, null);
+    } catch (error) {
+      if (isSessionRejected(error)) endSession();
+      throw error;
     }
   }
 
@@ -139,7 +171,10 @@ apiClient.interceptors.request.use(async (config) => {
 apiClient.interceptors.response.use(
   (response) => response,
   async (error) => {
-    const config = error.config || {};
+    // Errors thrown by the request interceptor carry no config: nothing to retry.
+    if (!error.config) throw error;
+
+    const config = error.config;
     const status = error.response?.status;
     const method = (config.method || "get").toLowerCase();
 
@@ -164,13 +199,12 @@ apiClient.interceptors.response.use(
         config.headers = config.headers || {};
         config.headers.Authorization = `Bearer ${nextToken}`;
         return apiClient(config);
-      } catch {
-        clearAuthStorage();
-        window.dispatchEvent(new CustomEvent("agrofount:unauthorized"));
+      } catch (refreshError) {
+        if (!isSessionRejected(refreshError)) throw refreshError;
+        endSession();
       }
     } else if (status === 401 && getRequestPath(config.url) === "/auth/refresh") {
-      clearAuthStorage();
-      window.dispatchEvent(new CustomEvent("agrofount:unauthorized"));
+      endSession();
     }
 
     throw parseApiError(error);

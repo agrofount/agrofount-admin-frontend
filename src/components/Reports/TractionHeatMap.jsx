@@ -37,9 +37,11 @@ const TractionHeatMap = ({ regions = [], points = [], unit = "orders", height = 
   useEffect(() => {
     let cancelled = false;
     const map = L.map(containerRef.current, { center: NIGERIA_CENTER, zoom: 6, minZoom: 5, scrollWheelZoom: false, attributionControl: true });
-    L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+    // Standard OpenStreetMap tiles, darkened with a CSS filter (see className) so the heat glows.
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
       maxZoom: 18,
+      className: "traction-map-tiles",
     }).addTo(map);
     mapRef.current = map;
     // leaflet.heat expects a global L, so load it after exposing Leaflet.
@@ -75,6 +77,7 @@ const TractionHeatMap = ({ regions = [], points = [], unit = "orders", height = 
 
   return (
     <div className="relative overflow-hidden rounded-lg">
+      <style>{`.traction-map-tiles{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.5)}`}</style>
       <div ref={containerRef} style={{ height }} className="w-full bg-[#1b1d21]" />
       <div className="pointer-events-none absolute bottom-3 left-3 z-[500] rounded-lg bg-black/65 px-3 py-2 text-[11px] text-white backdrop-blur">
         <div className="mb-1 h-1.5 w-28 rounded-full" style={{ background: "linear-gradient(90deg,#2b83ff,#2fd6c1,#9be34f,#ffd23f,#ff3b30)" }} />
